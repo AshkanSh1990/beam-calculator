@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1d2330">
+<meta name="description" content="2D beam calculator: reactions, N, V, M and deflection. Works offline.">
+<title>Beam Calculator</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Beam Calculator – 2D (bending EI + axial EA)</h1>
+  <p>Determinate &amp; indeterminate beams · pinned, roller, fixed, spring supports · internal hinges · units: kN, m · v1.0.0</p>
+</header>
+
+<main>
+<div class="col" id="inputs">
+  <div class="card">
+    <h2>Number of items <button id="btnReset" title="Reset everything">Reset all</button></h2>
+    <div class="counts">
+      <div class="cnt"><span>Supports</span><button data-step="supports" data-d="-1">−</button><input id="cnt-supports" data-count="supports" type="number" min="1" max="30" inputmode="numeric"><button data-step="supports" data-d="1">+</button></div>
+      <div class="cnt"><span>Hinges</span><button data-step="hinges" data-d="-1">−</button><input id="cnt-hinges" data-count="hinges" type="number" min="0" max="30" inputmode="numeric"><button data-step="hinges" data-d="1">+</button></div>
+      <div class="cnt"><span>Loads</span><button data-step="loads" data-d="-1">−</button><input id="cnt-loads" data-count="loads" type="number" min="0" max="50" inputmode="numeric"><button data-step="loads" data-d="1">+</button></div>
+    </div>
+    <div class="muted" style="margin-top:8px">Type a number or use − / +. Rows below are added or removed automatically. Each row can also be deleted with ✕.</div>
+  </div>
+
+  <div class="card">
+    <h2>Beam</h2>
+    <div class="grid3">
+      <label class="f">Length L [m]<input data-k="L" inputmode="decimal"></label>
+      <label class="f">EI [kNm²]<input data-k="EI" inputmode="decimal"></label>
+      <label class="f">EA [kN]<input data-k="EA" inputmode="decimal"></label>
+    </div>
+    <details>
+      <summary>Calculate EI and EA from E, I, A</summary>
+      <div class="grid3" style="margin-top:8px">
+        <label class="f">E [N/mm²]<input id="hE" inputmode="decimal" value="210000"></label>
+        <label class="f">I [cm⁴]<input id="hI" inputmode="decimal" value="8356"></label>
+        <label class="f">A [cm²]<input id="hA" inputmode="decimal" value="53.8"></label>
+      </div>
+      <div class="inline" style="margin-top:8px">
+        <button id="btnHelper">Use these values</button>
+        <span class="muted">Default values: steel IPE 300</span>
+      </div>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2>Supports</h2>
+    <div id="supList"></div>
+    <div class="muted">x = distance from the left end of the beam.</div>
+  </div>
+
+  <div class="card">
+    <h2>Internal hinges</h2>
+    <div id="hingeList"></div>
+    <div class="muted">A hinge is a moment-free joint: the bending moment is 0 at that point.</div>
+  </div>
+
+  <div class="card">
+    <h2>Loads</h2>
+    <div id="loadList"></div>
+    <div class="muted">Choose the type of each load in its row: point load, point moment, uniform, triangle / trapezoid, or axial distributed load.</div>
+  </div>
+</div>
+
+<div class="col" id="results">
+  <div class="card" id="status"></div>
+
+  <div class="card">
+    <h2>System</h2>
+    <canvas id="cvSketch"></canvas>
+  </div>
+
+  <div class="card sticky" id="readout">
+    <div class="ro-top">
+      <b>Values at x =</b><input id="xq" inputmode="decimal"> m
+      <span class="muted">· or tap / drag on a diagram</span>
+    </div>
+    <div class="ro-vals" id="roVals"></div>
+  </div>
+
+  <div class="card">
+    <h2>Diagrams
+      <label class="inline" style="font-size:12.5px;color:var(--muted);font-weight:400">
+        <input type="checkbox" id="mTension" checked style="width:auto"> Draw M on tension side
+      </label>
+    </h2>
+    <div class="diag"><canvas id="cvN"></canvas></div>
+    <div class="diag"><canvas id="cvV"></canvas></div>
+    <div class="diag"><canvas id="cvM"></canvas></div>
+    <div class="diag"><canvas id="cvw"></canvas></div>
+  </div>
+
+  <div class="card">
+    <h2>Support reactions</h2>
+    <div class="tablewrap" id="reactTable"></div>
+    <div class="muted" id="eqCheck" style="margin-top:6px"></div>
+  </div>
+
+  <div class="card">
+    <h2>Maximum values</h2>
+    <div class="tablewrap" id="extTable"></div>
+  </div>
+
+  <div class="card">
+    <h2>Sign conventions &amp; method</h2>
+    <div class="muted" style="line-height:1.55">
+      • Vertical loads F and q: <b>positive = downward ↓</b>. Horizontal loads H and p: <b>positive = to the right →</b>.<br>
+      • Point moments and support moments: <b>positive = clockwise ↻</b>.<br>
+      • Reactions: H positive →, V positive ↑.<br>
+      • N: positive = tension. M: positive = sagging (tension at the bottom). V = dM/dx.<br>
+      • Deflection w: positive = downward. Axial displacement u: positive = to the right.<br>
+      • Method: direct stiffness method (Euler–Bernoulli beam elements, shear deformation ignored, linear-elastic, 1st order theory).
+      The beam is split into many small elements; internal forces are integrated exactly inside each element.<br>
+      • Degree of indeterminacy: n = r − 3 − g (r = support reactions incl. springs, g = internal hinges).
+    </div>
+    <div class="inline no-print" style="margin-top:10px"><button id="btnPrint">Print / save as PDF</button></div>
+  </div>
+</div>
+</main>
+
+<button id="jump" class="jump" type="button">Results ↓</button>
+<script src="app.js"></script>
+</body>
+</html>
